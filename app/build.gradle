@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.via.ai'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.via.ai'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+        buildConfigField 'String', 'API_BASE_URL', '"' + (System.getenv('VIA_API_BASE_URL') ?: 'https://YOUR-BACKEND-DOMAIN.example') + '"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
