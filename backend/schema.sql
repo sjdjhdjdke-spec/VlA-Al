@@ -12,3 +12,4 @@ CREATE TABLE IF NOT EXISTS usage_events (
  user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS usage_events_user_created_idx ON usage_events(user_id,created_at DESC);
