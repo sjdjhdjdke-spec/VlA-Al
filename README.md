@@ -4,22 +4,29 @@
 
 ## Included in this repository
 
-- Android Java app (Android 10+, dark chat UI, voice dictation and spoken answers).
+- Android Java app (Android 10+, premium dark chat interface, voice dictation and spoken answers).
+- Chat composer with attachment picker for images, MP4 videos and supported documents.
 - Node.js API using the OpenAI Responses API. The provider key stays on the server.
 - PostgreSQL schema for users, roles, plans and usage events.
 - Admin web console at `/admin`: overview, user list, block/unblock and Free/Pro/Premium plan assignment.
 - GitHub Actions workflow to compile a debug APK.
 
+## Attachment analysis
+
+The app can send JPG, PNG, WEBP images, MP4 videos, PDF, TXT, Markdown, CSV, DOCX, PPTX and XLSX attachments to `POST /api/analyze`. The backend validates file type and enforces a 25 MB upload limit. Images are sent as vision inputs; supported documents are sent as file inputs; MP4 videos use the Responses API video-reading tool. Video analysis requires an API account and model that support video understanding (configured by `OPENAI_VIDEO_MODEL`, default `gpt-6.3-astra`). Image/document analysis uses `OPENAI_VISION_MODEL` and `OPENAI_FILE_MODEL`.
+
+Uploaded files are processed in memory by this backend. Temporary video files uploaded to the OpenAI Files API are deleted after the analysis attempt. Review provider retention and data-processing terms before public release; do not upload sensitive files unless the user understands the processing path.
+
 ## Current implementation status
 
-This is an early working scaffold, not a finished ChatGPT clone. Chat requests can work after backend configuration. The Android screen-share button is intentionally a placeholder: live MediaProjection capture, frame streaming and visual analysis are **not implemented yet**. Image/document uploads, chat history, multilingual UI, subscription checkout, and full account screens are also pending. Do not advertise these as working.
+This is an early product build, not a finished ChatGPT clone or Play Store release. Chat and the attachment-analysis routes are implemented, but require a deployed/configured backend and an API account with access to the selected models. The Android screen-share button is not included as a working feature yet: live MediaProjection capture, frame streaming and screen analysis remain pending. Persistent chat history, full multilingual UI, subscription checkout and full account screens also remain pending. Do not advertise these as working until implemented and tested.
 
 ## Build the Android APK
 
 1. Open the repository's **Actions** tab.
 2. Run **Build VIA AI Android APK** (or push a commit).
 3. Download the `via-ai-debug-apk` artifact after the workflow succeeds.
-4. The default APK has a placeholder API URL. Configure the workflow/repository environment variable `VIA_API_BASE_URL` to your deployed backend URL before building a connected app.
+4. Configure `VIA_API_BASE_URL` as a GitHub Actions/repository environment variable with your deployed backend URL before building a connected app. The default APK has a placeholder API URL.
 
 A successful build confirms compilation only. Install and test on a real Android device before release.
 
@@ -29,7 +36,7 @@ Use Node.js 20+ and PostgreSQL.
 
 1. Create a PostgreSQL database and execute `backend/schema.sql`.
 2. Copy `backend/.env.example` to `.env` in the backend deployment directory.
-3. Set `DATABASE_URL`, `JWT_SECRET` (long random secret), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OPENAI_API_KEY`, and a model available to your API account in `OPENAI_MODEL`.
+3. Set `DATABASE_URL`, `JWT_SECRET` (long random secret), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OPENAI_API_KEY`, and model names available to your API account.
 4. Install dependencies with `npm install` and start with `npm start` from the `backend` directory.
 5. Visit `/admin` and sign in using the bootstrap admin credentials.
 
