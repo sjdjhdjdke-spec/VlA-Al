@@ -8,52 +8,180 @@ import jwt from 'jsonwebtoken';
 import OpenAI, { toFile } from 'openai';
 import multer from 'multer';
 import pg from 'pg';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const app=express(); app.use(helmet()); app.use(cors({origin:process.env.CORS_ORIGIN?.split(',')||false})); app.use(express.json({limit:'8mb'}));
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1},fileFilter:(_req,file,cb)=>{
-  const allowed=new Set(['image/jpeg','image/png','image/webp','video/mp4','application/pdf','text/plain','text/markdown','text/csv','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
-  cb(allowed.has(file.mimetype)?null:new Error('Unsupported file type. Use JPG, PNG, WEBP, MP4, PDF, TXT, CSV, DOCX, PPTX or XLSX.'),allowed.has(file.mimetype));
-}});
-const pool=process.env.DATABASE_URL?new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='true'?{rejectUnauthorized:false}:undefined}):null;
-const ai=process.env.OPENAI_API_KEY?new OpenAI({apiKey:process.env.OPENAI_API_KEY}):null;
-const secret=process.env.JWT_SECRET;
-if(!secret) console.warn('JWT_SECRET is missing; auth routes will be unavailable.');
-const auth=(req,res,next)=>{try{const raw=(req.headers.authorization||'').replace(/^Bearer /,'');req.user=jwt.verify(raw,secret);next();}catch{return res.status(401).json({error:'Sign in required'});}};
-const admin=(req,res,next)=>req.user?.role==='admin'?next():res.status(403).json({error:'Admin access required'});
-const db=async(sql,args=[])=>{if(!pool)throw new Error('DATABASE_URL is not configured');return pool.query(sql,args);};
-if(pool && process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD){
-  const hash=await bcrypt.hash(process.env.ADMIN_PASSWORD,12);
-  await pool.query("INSERT INTO users(email,password_hash,role) VALUES($1,$2,'admin') ON CONFLICT(email) DO NOTHING",[process.env.ADMIN_EMAIL.toLowerCase(),hash]);
+const app=express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(helmet({crossOriginResourcePolicy:{policy:'cross-origin'}}));
+app.use(cors({origin:true,methods:['GET','POST','OPTIONS'],allowedHeaders:['Content-Type','Authorization']}));
+app.use(express.json({limit:'1mb'}));
+
+const PORT=Number(process.env.PORT||8080);
+const JWT_SECRET=process.env.JWT_SECRET||'';
+const MODEL=process.env.OPENAI_MODEL||'gpt-4.1-mini';
+const ai=process.env.OPENAI_API_KEY?new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:90000,maxRetries:2}):null;
+const pool=process.env.DATABASE_URL?new pg.Pool({
+  connectionString:process.env.DATABASE_URL,
+  ssl:process.env.PGSSL==='true'?{rejectUnauthorized:false}:undefined,
+  max:5,
+  idleTimeoutMillis:30000,
+  connectionTimeoutMillis:10000
+}):null;
+
+const db=async(sql,args=[])=>{
+  if(!pool) throw new Error('Account database is not configured. Chat without signing in is still available.');
+  return pool.query(sql,args);
+};
+const upload=multer({
+  storage:multer.memoryStorage(),
+  limits:{fileSize:25*1024*1024,files:1},
+  fileFilter:(_req,file,cb)=>{
+    const allowed=new Set([
+      'image/jpeg','image/png','image/webp','video/mp4','application/pdf',
+      'text/plain','text/markdown','text/csv',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    ]);
+    if(allowed.has(file.mimetype)) cb(null,true);
+    else cb(new Error('Unsupported file type. Use JPG, PNG, WEBP, MP4, PDF, TXT, CSV, DOCX, PPTX or XLSX.'));
+  }
+});
+const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many messages. Please wait a moment and try again.'}});
+const uploadLimiter=rateLimit({windowMs:60000,limit:6,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many uploads. Please wait a moment and try again.'}});
+const authLimiter=rateLimit({windowMs:900000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many account attempts. Please try again later.'}});
+
+function makeToken(user){
+  if(!JWT_SECRET) throw new Error('Account sign-in is not configured on this server yet.');
+  return jwt.sign({id:user.id,email:user.email},JWT_SECRET,{expiresIn:'7d'});
 }
-app.use(express.static(new URL('./public', import.meta.url).pathname));
-app.get('/admin',(_req,res)=>res.sendFile(new URL('./public/admin.html',import.meta.url).pathname));
-app.get('/health',(_req,res)=>res.json({ok:true,service:'VIA AI API'}));
-app.post('/api/auth/register',rateLimit({windowMs:900000,limit:10}),async(req,res)=>{try{const email=String(req.body.email||'').trim().toLowerCase(),password=String(req.body.password||'');if(!/^\S+@\S+\.\S+$/.test(email)||password.length<10)return res.status(400).json({error:'Valid email and password (10+ characters) required'});const hash=await bcrypt.hash(password,12);const role='user';const q=await db('INSERT INTO users(email,password_hash,role) VALUES($1,$2,$3) RETURNING id,email,role,plan,active',[email,hash,role]);const u=q.rows[0];res.status(201).json({token:jwt.sign({id:u.id,email:u.email,role:u.role},secret,{expiresIn:'7d'}),user:u});}catch(e){res.status(400).json({error:e.code==='23505'?'Account already exists':e.message});}});
-app.post('/api/auth/login',rateLimit({windowMs:900000,limit:20}),async(req,res)=>{try{const q=await db('SELECT * FROM users WHERE email=$1',[String(req.body.email||'').toLowerCase()]);const u=q.rows[0];if(!u||!u.active||!await bcrypt.compare(String(req.body.password||''),u.password_hash))return res.status(401).json({error:'Invalid credentials or inactive account'});res.json({token:jwt.sign({id:u.id,email:u.email,role:u.role},secret,{expiresIn:'7d'}),user:{id:u.id,email:u.email,role:u.role,plan:u.plan,active:u.active}});}catch(e){res.status(503).json({error:e.message});}});
-app.post('/api/chat',rateLimit({windowMs:60000,limit:30}),async(req,res)=>{try{if(!ai)return res.status(503).json({error:'AI provider is not configured'});const message=String(req.body.message||'').trim();if(!message||message.length>12000)return res.status(400).json({error:'Message must be 1–12000 characters'});let user=null;const raw=(req.headers.authorization||'').replace(/^Bearer /,'');if(raw){try{user=jwt.verify(raw,secret);}catch{}}if(user){const q=await db('SELECT active,plan FROM users WHERE id=$1',[user.id]);if(!q.rows[0]?.active)return res.status(403).json({error:'Account disabled'});const limit=q.rows[0].plan==='premium'?1000:q.rows[0].plan==='pro'?300:30;const count=await db("SELECT COUNT(*)::int AS n FROM usage_events WHERE user_id=$1 AND created_at>NOW()-INTERVAL '1 day'",[user.id]);if(count.rows[0].n>=limit)return res.status(429).json({error:'Daily plan limit reached'});await db('INSERT INTO usage_events(user_id) VALUES($1)',[user.id]);}const r=await ai.responses.create({model:process.env.OPENAI_MODEL||'gpt-4.1-mini',input:message});res.json({answer:r.output_text||'No response text returned.'});}catch(e){res.status(500).json({error:'Request failed',details:process.env.NODE_ENV==='development'?e.message:undefined});}});
-app.post('/api/analyze',rateLimit({windowMs:60000,limit:8}),upload.single('file'),async(req,res)=>{
-  if(!ai)return res.status(503).json({error:'AI provider is not configured'});
-  const file=req.file;if(!file)return res.status(400).json({error:'Choose a file to analyze.'});
-  const prompt=String(req.body.prompt||'Please analyze this attachment and explain the important details.').slice(0,8000);
+function optionalUser(req){
+  const value=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+  if(!value||!JWT_SECRET)return null;
+  try{return jwt.verify(value,JWT_SECRET);}catch{return null;}
+}
+function safeError(error){
+  console.error('[VIA API]',error?.stack||error);
+  if(error?.status===401||error?.code==='invalid_api_key')return 'AI provider rejected the server API key. Check OPENAI_API_KEY in server settings.';
+  if(error?.status===429)return 'The AI service is busy or its API quota is exhausted. Check API billing and limits.';
+  if(error?.status===404)return 'The configured AI model is not available to this API account. Check OPENAI_MODEL.';
+  if(error?.code==='ENOTFOUND'||error?.code==='ECONNREFUSED')return 'The AI provider could not be reached. Try again shortly.';
+  return process.env.NODE_ENV==='development'?(error?.message||'Unknown server error'):'The AI request failed. Please try again.';
+}
+
+const here=path.dirname(fileURLToPath(import.meta.url));
+app.get('/health',async(_req,res)=>{
+  let database='not_configured';
+  if(pool){try{await pool.query('SELECT 1');database='connected';}catch{database='error';}}
+  res.status(ai?200:503).json({
+    ok:Boolean(ai),
+    service:'VIA AI API',
+    ai:ai?'configured':'missing_api_key',
+    model:MODEL,
+    database,
+    chatAvailable:Boolean(ai)
+  });
+});
+
+app.post('/api/auth/register',authLimiter,async(req,res)=>{
   try{
+    if(!pool||!JWT_SECRET)return res.status(503).json({error:'Account service is not configured. You can still use chat without an account.'});
+    const email=String(req.body?.email||'').trim().toLowerCase();
+    const password=String(req.body?.password||'');
+    if(!/^\S+@\S+\.\S+$/.test(email)||password.length<10)return res.status(400).json({error:'Enter a valid email and a password with at least 10 characters.'});
+    const hash=await bcrypt.hash(password,12);
+    const result=await db("INSERT INTO users(email,password_hash,role) VALUES($1,$2,'user') RETURNING id,email,plan,active",[email,hash]);
+    const user=result.rows[0];
+    res.status(201).json({token:makeToken(user),user});
+  }catch(error){
+    if(error.code==='23505')return res.status(409).json({error:'An account with this email already exists.'});
+    res.status(500).json({error:safeError(error)});
+  }
+});
+
+app.post('/api/auth/login',authLimiter,async(req,res)=>{
+  try{
+    if(!pool||!JWT_SECRET)return res.status(503).json({error:'Account service is not configured. You can still use chat without an account.'});
+    const email=String(req.body?.email||'').trim().toLowerCase();
+    const password=String(req.body?.password||'');
+    const result=await db('SELECT id,email,password_hash,plan,active FROM users WHERE email=$1',[email]);
+    const user=result.rows[0];
+    if(!user||!user.active||!await bcrypt.compare(password,user.password_hash))return res.status(401).json({error:'Email or password is incorrect.'});
+    res.json({token:makeToken(user),user:{id:user.id,email:user.email,plan:user.plan}});
+  }catch(error){res.status(500).json({error:safeError(error)});}
+});
+
+async function checkAccount(req){
+  const user=optionalUser(req);
+  if(!user)return null;
+  if(!pool)throw new Error('Account database is unavailable. Sign out and retry chat, or configure DATABASE_URL.');
+  const result=await db('SELECT id,active,plan FROM users WHERE id=$1',[user.id]);
+  const row=result.rows[0];
+  if(!row||!row.active)throw Object.assign(new Error('This account is disabled.'),{status:403});
+  const dailyLimit=row.plan==='premium'?1000:row.plan==='pro'?300:30;
+  const used=await db("SELECT COUNT(*)::int AS n FROM usage_events WHERE user_id=$1 AND created_at>NOW()-INTERVAL '1 day'",[user.id]);
+  if(used.rows[0].n>=dailyLimit)throw Object.assign(new Error('Daily message limit reached for this plan.'),{status:429});
+  await db('INSERT INTO usage_events(user_id) VALUES($1)',[user.id]);
+  return row;
+}
+
+app.post('/api/chat',chatLimiter,async(req,res)=>{
+  try{
+    if(!ai)return res.status(503).json({error:'AI service is not configured. Add OPENAI_API_KEY to the backend environment.'});
+    const message=String(req.body?.message||'').trim();
+    if(!message||message.length>12000)return res.status(400).json({error:'Message must contain between 1 and 12,000 characters.'});
+    await checkAccount(req);
+    const response=await ai.responses.create({
+      model:MODEL,
+      instructions:'You are VIA AI, a capable, friendly, accurate general-purpose assistant. Answer the user directly in the language they use. Help with explanations, writing, reasoning, and programming. For code, provide practical, complete examples and explain important setup steps. If you are unsure, say so rather than inventing facts.',
+      input:message
+    });
+    const answer=String(response.output_text||'').trim();
+    if(!answer)throw new Error('The AI provider returned an empty response.');
+    res.json({answer,model:MODEL});
+  }catch(error){
+    const status=error.status===403||error.status===429?error.status:500;
+    res.status(status).json({error:safeError(error)});
+  }
+});
+
+app.post('/api/analyze',uploadLimiter,upload.single('file'),async(req,res)=>{
+  try{
+    if(!ai)return res.status(503).json({error:'AI service is not configured. Add OPENAI_API_KEY to the backend environment.'});
+    const file=req.file;
+    if(!file)return res.status(400).json({error:'Choose a file to analyze.'});
+    await checkAccount(req);
+    const prompt=String(req.body?.prompt||'Analyze this attachment and explain its important details.').slice(0,8000);
     let response;
     if(file.mimetype.startsWith('image/')){
       const data='data:'+file.mimetype+';base64,'+file.buffer.toString('base64');
-      response=await ai.responses.create({model:process.env.OPENAI_VISION_MODEL||process.env.OPENAI_MODEL||'gpt-4.1-mini',input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:data,detail:'high'}]}]});
+      response=await ai.responses.create({model:process.env.OPENAI_VISION_MODEL||MODEL,input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:data,detail:'high'}]}]});
     }else if(file.mimetype==='video/mp4'){
       const uploaded=await ai.files.create({file:await toFile(file.buffer,file.originalname,{type:file.mimetype}),purpose:'user_data'});
       try{
-        response=await ai.responses.create({model:process.env.OPENAI_VIDEO_MODEL||'gpt-6.3-astra',tools:[{type:'video_read',execution:'server'}],input:[{role:'user',content:[{type:'input_video_reference',execution:'server',file_id:uploaded.id},{type:'input_text',text:prompt}]}]});
-      }finally{try{await ai.files.delete(uploaded.id);}catch(err){console.warn('Could not delete temporary video file:',err.message);}}
+        const videoModel=process.env.OPENAI_VIDEO_MODEL;
+        if(!videoModel)throw new Error('Video analysis is not enabled. Set OPENAI_VIDEO_MODEL to a video-capable model supported by your API account.');
+        response=await ai.responses.create({model:videoModel,tools:[{type:'video_read',execution:'server'}],input:[{role:'user',content:[{type:'input_video_reference',execution:'server',file_id:uploaded.id},{type:'input_text',text:prompt}]}]});
+      }finally{try{await ai.files.delete(uploaded.id);}catch(e){console.warn('Temporary video cleanup failed:',e.message);}}
     }else{
       const data='data:'+file.mimetype+';base64,'+file.buffer.toString('base64');
-      response=await ai.responses.create({model:process.env.OPENAI_FILE_MODEL||process.env.OPENAI_MODEL||'gpt-4.1-mini',input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_file',filename:file.originalname,file_data:data,detail:'high'}]}]});
+      response=await ai.responses.create({model:process.env.OPENAI_FILE_MODEL||MODEL,input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_file',filename:file.originalname,file_data:data,detail:'high'}]}]});
     }
-    res.json({answer:response.output_text||'The model did not return a text analysis.'});
-  }catch(e){console.error('Attachment analysis failed:',e.message);res.status(502).json({error:'Attachment analysis failed. Check that your API key and selected model support this file type.',details:process.env.NODE_ENV==='development'?e.message:undefined});}
+    res.json({answer:response.output_text||'The model returned no text analysis.'});
+  }catch(error){
+    const status=error.status===403||error.status===429?error.status:500;
+    res.status(status).json({error:safeError(error)});
+  }
 });
-app.get('/api/admin/overview',auth,admin,async(_req,res)=>{try{const q=await db("SELECT COUNT(*)::int AS users,COUNT(*) FILTER(WHERE active)::int AS active_users,COUNT(*) FILTER(WHERE role='admin')::int AS admins FROM users");const u=await db("SELECT COUNT(*)::int AS requests_today FROM usage_events WHERE created_at>NOW()-INTERVAL '1 day'");res.json({...q.rows[0],...u.rows[0]});}catch(e){res.status(503).json({error:e.message});}});
-app.get('/api/admin/users',auth,admin,async(_req,res)=>{try{const q=await db('SELECT id,email,role,plan,active,created_at FROM users ORDER BY created_at DESC LIMIT 500');res.json({users:q.rows});}catch(e){res.status(503).json({error:e.message});}});
-app.patch('/api/admin/users/:id',auth,admin,async(req,res)=>{try{const {active,plan}=req.body;if(typeof active!=='boolean'&&!['free','pro','premium'].includes(plan))return res.status(400).json({error:'Provide active boolean or valid plan'});const q=await db('UPDATE users SET active=COALESCE($1,active),plan=COALESCE($2,plan) WHERE id=$3 RETURNING id,email,role,plan,active',[typeof active==='boolean'?active:null,['free','pro','premium'].includes(plan)?plan:null,req.params.id]);if(!q.rowCount)return res.status(404).json({error:'User not found'});res.json(q.rows[0]);}catch(e){res.status(400).json({error:e.message});}});
-app.use((err,_req,res,_next)=>{if(err instanceof multer.MulterError)return res.status(413).json({error:'File is too large. Maximum upload size is 25 MB.'});res.status(400).json({error:err.message||'Upload failed.'});});
-const port=process.env.PORT||8080;app.listen(port,()=>console.log('VIA AI API listening on '+port));
+
+app.use((error,_req,res,_next)=>{
+  if(error instanceof multer.MulterError)return res.status(413).json({error:'File is too large. Maximum upload size is 25 MB.'});
+  res.status(400).json({error:error.message||'Request could not be processed.'});
+});
+
+const server=app.listen(PORT,'0.0.0.0',()=>console.log('VIA AI API listening on '+PORT));
+server.requestTimeout=300000;
+server.headersTimeout=310000;
+process.on('SIGTERM',async()=>{server.close();if(pool)await pool.end();process.exit(0);});
