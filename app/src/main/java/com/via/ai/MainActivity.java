@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         String boundary="VIA"+UUID.randomUUID().toString().replace("-","");HttpURLConnection c=(HttpURLConnection)new URL(BuildConfig.API_BASE_URL+"/api/analyze").openConnection();c.setRequestMethod("POST");c.setConnectTimeout(30000);c.setReadTimeout(240000);c.setDoOutput(true);c.setChunkedStreamingMode(0);c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
         try(DataOutputStream out=new DataOutputStream(c.getOutputStream())){
             writeField(out,boundary,"prompt",promptText);
-            out.writeBytes("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+name.replace("\"","")+"\r\nContent-Type: "+mime+"\r\n\r\n");
+            out.writeBytes("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+name.replace("\"","")+"\"\r\nContent-Type: "+mime+"\r\n\r\n");
             try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Could not read selected file");byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
             out.writeBytes("\r\n--"+boundary+"--\r\n");out.flush();
         }
