@@ -1,60 +1,37 @@
 # VIA AI
 
-VIA AI is an Android AI assistant with a separate API service. The product UI is the Android app; there is no Admin Panel or admin dashboard.
+VIA AI is an Android assistant app with a small Node.js backend. The app has no admin dashboard.
 
-## Android app
+## Backend: Gemini API
 
-- Premium dark/purple assistant home screen and chat UI.
-- Text chat, voice dictation and spoken answers.
-- Image, document and MP4 attachment picker.
-- Android 10+ (API 29+) target baseline.
+The backend uses Google's Gemini REST API. It does not use OpenAI or require PostgreSQL for anonymous chat.
 
-## Backend API
+- `GET /health` reports whether the Gemini key is configured.
+- `POST /api/chat` accepts JSON `{"message":"your question"}`.
+- `POST /api/analyze` accepts multipart `file` and optional `prompt` for images and supported documents.
+- Default model: `gemini-3.5-flash-lite`; change `GEMINI_MODEL` to a model currently available to your AI Studio key.
 
-Node.js 20+ / Express API. Chat requests are sent to the OpenAI Responses API from the server. The OpenAI key is never embedded in the APK.
+## Deploy backend
 
-Endpoints:
-- `GET /health` — reports API-key, model and database status.
-- `POST /api/chat` — JSON `{"message":"..."}`; chat works without a user account.
-- `POST /api/analyze` — multipart form with `file` and optional `prompt`.
-- `POST /api/auth/register` and `POST /api/auth/login` — optional normal user accounts (PostgreSQL required).
+1. Open https://dashboard.render.com/ and sign in.
+2. Choose **New → Blueprint** and select this GitHub repository.
+3. Render reads `render.yaml` and creates the free web service.
+4. When asked for `GEMINI_API_KEY`, create a key at https://aistudio.google.com/app/apikey and enter it directly into Render's environment prompt. Never commit it to GitHub or put it in the APK.
+5. Deploy. Render gives the service a URL such as `https://via-ai-api.onrender.com`.
+6. Visit `https://YOUR-SERVICE-URL/health`. It should show `"ai":"configured"` and `"chatAvailable":true`. A free instance may sleep when idle and take time to wake.
+7. In GitHub repository **Settings → Secrets and variables → Actions → Variables**, create `VIA_API_BASE_URL` with the exact HTTPS origin (no trailing slash).
+8. Run **Build VIA AI Android APK** in Actions again. Install the new APK and test a chat.
 
-The database schema is initialized automatically at backend startup when `DATABASE_URL` is set. If the database is not configured, anonymous AI chat still works; account sign-in and account-based usage limits are unavailable.
+## API key and free usage
 
-## Deploy the backend (required before the APK can answer)
-
-1. Open the repository in GitHub and choose **Deploy to Render** / create a new Blueprint using `render.yaml`.
-2. In the Render service environment, set `OPENAI_API_KEY` to your own server-side API key. Keep it private.
-3. Deploy the service. Render assigns a URL such as `https://via-ai-api.onrender.com`.
-4. Open `https://YOUR-SERVICE-URL/health`. Confirm `ok: true`, `ai: "configured"`, and `chatAvailable: true`. If `database` is not connected, anonymous chat still works but user accounts will not.
-5. In GitHub repository **Settings → Secrets and variables → Actions → Variables**, create `VIA_API_BASE_URL` with the exact HTTPS service origin, e.g. `https://via-ai-api.onrender.com` (no trailing slash).
-6. Run **Build VIA AI Android APK** again in Actions and install the newly built artifact.
-
-The repository cannot deploy a hosted server or create an API key on your behalf. Until steps 1–5 are completed and the APK is rebuilt with the real service URL, the app deliberately shows a clear backend-not-configured message instead of pretending to connect.
+Google AI Studio requires an API key even for eligible free-tier usage. Free availability, supported models and rate limits depend on Google's current account/project eligibility and can change. This repository cannot create an API key or accept provider terms on your behalf. Do not paste keys into chat, source code, GitHub commits, or the APK.
 
 ## Build APK
 
 GitHub → Actions → **Build VIA AI Android APK** → Run workflow → download artifact `via-ai-debug-apk`.
 
-A successful Android build only confirms compilation. Verify the deployed `/health` endpoint and send a test message from the installed app.
+A successful APK build confirms compilation only. Verify the live `/health` endpoint and send a real test message from the installed app.
 
-## AI and attachments
+## Supported attachments
 
-- Default chat model: `gpt-4.1-mini`; change `OPENAI_MODEL` to another model available to your API account.
-- Image analysis uses `OPENAI_VISION_MODEL`.
-- PDF, TXT, CSV, DOCX, PPTX and XLSX use `OPENAI_FILE_MODEL`.
-- MP4 video analysis is optional and requires a video-capable model/tool enabled for your API account. Set `OPENAI_VIDEO_MODEL`; it is intentionally unset by default to avoid calling a model the account may not have.
-- Upload limit: 25 MB per file. Allowed types are checked by the backend.
-- Temporary video files uploaded to the provider are deleted after the analysis attempt. Review provider data-retention terms before uploading sensitive material.
-
-## Environment
-
-See `backend/.env.example`. Required for AI chat:
-- `OPENAI_API_KEY`
-- `OPENAI_MODEL` (defaults to `gpt-4.1-mini`)
-
-Optional account support:
-- `DATABASE_URL`
-- `JWT_SECRET`
-
-Never commit API keys, database URLs, passwords, or JWT secrets.
+Backend upload limit is 20 MB. Supported types: JPG, PNG, WEBP, PDF, TXT and CSV. MP4 video analysis is not implemented in this free Gemini backend yet.
