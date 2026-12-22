@@ -38,30 +38,89 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
+        getWindow().setStatusBarColor(0xFF080910);
+        getWindow().setNavigationBarColor(0xFF080910);
         token=getSharedPreferences("via",MODE_PRIVATE).getString("token","");
         tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS)tts.setLanguage(Locale.getDefault());});
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(BG);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo=new TextView(this);logo.setText("V");logo.setTextColor(Color.WHITE);logo.setTextSize(22);logo.setTypeface(null,Typeface.BOLD);logo.setGravity(Gravity.CENTER);logo.setBackground(round(ACCENT,dp(14)));header.addView(logo,new LinearLayout.LayoutParams(dp(42),dp(42)));
-        LinearLayout brandCol=new LinearLayout(this);brandCol.setOrientation(LinearLayout.VERTICAL);brandCol.setPadding(dp(11),0,0,0);
-        TextView brand=new TextView(this);brand.setText("VIA AI");brand.setTextColor(Color.WHITE);brand.setTextSize(19);brand.setTypeface(null,Typeface.BOLD);brandCol.addView(brand);
-        TextView tagline=new TextView(this);tagline.setText("Your Intelligent World");tagline.setTextColor(MUTED);tagline.setTextSize(11);brandCol.addView(tagline);header.addView(brandCol,new LinearLayout.LayoutParams(0,-2,1));
-        Button account=smallButton("Account");account.setOnClickListener(v->showAccount());header.addView(account);root.addView(header);
-        TextView status=new TextView(this);status.setText("●  AI assistant");status.setTextColor(0xFF7BD8A6);status.setTextSize(12);status.setPadding(dp(3),dp(13),0,dp(8));root.addView(status);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);messages=new LinearLayout(this);messages.setOrientation(LinearLayout.VERTICAL);messages.setPadding(0,dp(8),0,dp(10));scroll.addView(messages);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        TextView welcome=new TextView(this);welcome.setText("What can I help with?");welcome.setTextColor(Color.WHITE);welcome.setTextSize(25);welcome.setTypeface(null,Typeface.BOLD);welcome.setPadding(dp(4),dp(18),dp(4),dp(8));messages.addView(welcome);
-        TextView hint=new TextView(this);hint.setText("Ask a question, share a photo, or upload a file for analysis.");hint.setTextColor(MUTED);hint.setTextSize(14);hint.setPadding(dp(4),0,dp(4),dp(14));messages.addView(hint);
-        LinearLayout composerCard=new LinearLayout(this);composerCard.setOrientation(LinearLayout.VERTICAL);composerCard.setPadding(dp(12),dp(8),dp(12),dp(8));composerCard.setBackground(round(PANEL,dp(20)));
-        attachmentLabel=new TextView(this);attachmentLabel.setTextColor(ACCENT);attachmentLabel.setTextSize(12);attachmentLabel.setVisibility(View.GONE);composerCard.addView(attachmentLabel);
-        prompt=new EditText(this);prompt.setMinLines(1);prompt.setMaxLines(5);prompt.setTextSize(15);prompt.setHint("Message VIA AI");prompt.setHintTextColor(MUTED);prompt.setTextColor(Color.WHITE);prompt.setPadding(dp(4),dp(8),dp(4),dp(8));prompt.setBackgroundColor(Color.TRANSPARENT);composerCard.addView(prompt,new LinearLayout.LayoutParams(-1,-2));
+
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18),dp(10),dp(18),dp(10));
+        root.setBackgroundColor(0xFF080910);
+
+        LinearLayout header=new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView menu=new TextView(this);
+        menu.setText("☰"); menu.setTextSize(23); menu.setTextColor(0xFFECEBFA);
+        menu.setGravity(Gravity.CENTER); menu.setBackground(round(0xFF171725,dp(15)));
+        header.addView(menu,new LinearLayout.LayoutParams(dp(43),dp(43)));
+        menu.setOnClickListener(v->showNavigation());
+        LinearLayout brandCol=new LinearLayout(this);
+        brandCol.setOrientation(LinearLayout.VERTICAL);
+        brandCol.setPadding(dp(12),0,0,0);
+        TextView brand=new TextView(this);brand.setText("VIA AI");brand.setTextColor(Color.WHITE);brand.setTextSize(18);brand.setTypeface(null,Typeface.BOLD);
+        TextView sub=new TextView(this);sub.setText("PERSONAL AI ASSISTANT");sub.setTextColor(0xFF88869E);sub.setTextSize(9);
+        brandCol.addView(brand);brandCol.addView(sub);
+        header.addView(brandCol,new LinearLayout.LayoutParams(0,-2,1));
+        Button account=smallButton(token.isEmpty()?"Sign in":"Profile");
+        account.setOnClickListener(v->showAccount());header.addView(account);
+        root.addView(header);
+
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        messages=new LinearLayout(this);messages.setOrientation(LinearLayout.VERTICAL);
+        messages.setPadding(0,dp(12),0,dp(16));scroll.addView(messages);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+
+        TextView eyebrow=new TextView(this);eyebrow.setText("YOUR AI, REIMAGINED");eyebrow.setTextColor(0xFFB7A6FF);eyebrow.setTextSize(10);eyebrow.setLetterSpacing(0.14f);eyebrow.setPadding(dp(2),dp(20),0,dp(9));messages.addView(eyebrow);
+        TextView welcome=new TextView(this);welcome.setText("What can I help\nyou with today?");welcome.setTextColor(Color.WHITE);welcome.setTextSize(31);welcome.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));welcome.setLineSpacing(dp(2),1f);messages.addView(welcome);
+        TextView desc=new TextView(this);desc.setText("Ask anything. Create something amazing.");desc.setTextColor(0xFF9998AA);desc.setTextSize(14);desc.setPadding(0,dp(8),0,dp(17));messages.addView(desc);
+
+        LinearLayout orbWrap=new LinearLayout(this);orbWrap.setGravity(Gravity.CENTER);orbWrap.setPadding(0,dp(3),0,dp(13));
+        TextView orb=new TextView(this);orb.setText("✧");orb.setTextSize(52);orb.setTextColor(Color.WHITE);orb.setGravity(Gravity.CENTER);
+        GradientDrawable orbBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xFFB66BFF,0xFF5229B9,0xFF15142F});orbBg.setShape(GradientDrawable.OVAL);orbBg.setStroke(dp(1),0xFFBCA1FF);orb.setBackground(orbBg);
+        orb.setElevation(dp(12));orbWrap.addView(orb,new LinearLayout.LayoutParams(dp(112),dp(112)));messages.addView(orbWrap);
+        TextView orbCaption=new TextView(this);orbCaption.setText("Ready when you are");orbCaption.setTextColor(0xFFB9B4CE);orbCaption.setTextSize(12);orbCaption.setGravity(Gravity.CENTER);orbCaption.setPadding(0,0,0,dp(19));messages.addView(orbCaption);
+
+        TextView section=new TextView(this);section.setText("EXPLORE WHAT VIA CAN DO");section.setTextColor(0xFF85849A);section.setTextSize(10);section.setLetterSpacing(0.12f);section.setPadding(dp(2),dp(2),0,dp(10));messages.addView(section);
+        LinearLayout row1=new LinearLayout(this);row1.setOrientation(LinearLayout.HORIZONTAL);
+        addFeatureCard(row1,"✦","Write anything","Messages, ideas & stories",0xFF241B3D);
+        addFeatureCard(row1,"⌘","Code assistant","Build, debug & learn",0xFF172A3C);
+        messages.addView(row1);
+        LinearLayout row2=new LinearLayout(this);row2.setOrientation(LinearLayout.HORIZONTAL);
+        addFeatureCard(row2,"▧","Understand files","Photos, videos & documents",0xFF30213B);
+        addFeatureCard(row2,"◉","Voice assistant","Talk naturally with VIA",0xFF17313A);
+        messages.addView(row2);
+
+        TextView historyTitle=new TextView(this);historyTitle.setText("RECENT ACTIVITY");historyTitle.setTextColor(0xFF85849A);historyTitle.setTextSize(10);historyTitle.setLetterSpacing(0.12f);historyTitle.setPadding(dp(2),dp(22),0,dp(8));messages.addView(historyTitle);
+        TextView history=new TextView(this);history.setText("◷    Your conversations will appear here");history.setTextColor(0xFF77778B);history.setTextSize(12);history.setPadding(dp(14),dp(15),dp(14),dp(15));history.setBackground(round(0xFF12131E,dp(16)));messages.addView(history);
+
+        LinearLayout composerCard=new LinearLayout(this);composerCard.setOrientation(LinearLayout.VERTICAL);composerCard.setPadding(dp(13),dp(8),dp(13),dp(8));
+        GradientDrawable composerBg=round(0xFF171725,dp(22));composerBg.setStroke(dp(1),0xFF303044);composerCard.setBackground(composerBg);
+        attachmentLabel=new TextView(this);attachmentLabel.setTextColor(0xFFC3A9FF);attachmentLabel.setTextSize(12);attachmentLabel.setVisibility(View.GONE);composerCard.addView(attachmentLabel);
+        prompt=new EditText(this);prompt.setMinLines(1);prompt.setMaxLines(4);prompt.setTextSize(15);prompt.setHint("Message VIA AI...");prompt.setHintTextColor(0xFF85849A);prompt.setTextColor(Color.WHITE);prompt.setPadding(dp(3),dp(8),dp(3),dp(8));prompt.setBackgroundColor(Color.TRANSPARENT);composerCard.addView(prompt,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
-        Button attach=smallButton("+");attach.setTextSize(20);attach.setOnClickListener(v->pickFile());controls.addView(attach);
-        Button voice=smallButton("Voice");voice.setOnClickListener(v->startVoice());controls.addView(voice);
+        Button attach=smallButton("＋");attach.setTextSize(20);attach.setOnClickListener(v->pickFile());controls.addView(attach);
+        Button voice=smallButton("◉");voice.setOnClickListener(v->startVoice());controls.addView(voice);
         View spacer=new View(this);controls.addView(spacer,new LinearLayout.LayoutParams(0,1,1));
-        Button send=smallButton("Send  ↑");send.setBackground(round(ACCENT,dp(18)));send.setOnClickListener(v->sendMessage());controls.addView(send);composerCard.addView(controls);root.addView(composerCard);
-        TextView foot=new TextView(this);foot.setText("VIA AI can make mistakes. Check important information.");foot.setTextColor(0xFF697384);foot.setTextSize(10);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(8),0,0);root.addView(foot);
+        Button send=smallButton("↑");send.setTextSize(19);send.setBackground(round(0xFF8855E8,dp(17)));send.setOnClickListener(v->sendMessage());controls.addView(send);
+        composerCard.addView(controls);root.addView(composerCard);
+        TextView foot=new TextView(this);foot.setText("VIA AI may make mistakes. Verify important information.");foot.setTextColor(0xFF666579);foot.setTextSize(9);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(8),0,0);root.addView(foot);
         setContentView(root);
+    }
+
+    private void addFeatureCard(LinearLayout parent,String icon,String title,String subtitle,int tint){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(12),dp(9),dp(12));
+        GradientDrawable bg=round(tint,dp(17));bg.setStroke(dp(1),0xFF343247);card.setBackground(bg);
+        TextView symbol=new TextView(this);symbol.setText(icon);symbol.setTextSize(20);symbol.setTextColor(0xFFD5B8FF);card.addView(symbol);
+        TextView name=new TextView(this);name.setText(title);name.setTextColor(Color.WHITE);name.setTextSize(13);name.setTypeface(null,Typeface.BOLD);name.setPadding(0,dp(9),0,dp(3));card.addView(name);
+        TextView detail=new TextView(this);detail.setText(subtitle);detail.setTextColor(0xFFAAA7BA);detail.setTextSize(10);card.addView(detail);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),dp(3),dp(5),dp(5));parent.addView(card,lp);
+        card.setOnClickListener(v->{if(title.startsWith("Understand"))pickFile();else if(title.startsWith("Voice"))startVoice();else{prompt.setText(title.startsWith("Code")?"Help me write and debug code.":"Help me brainstorm and create something.");prompt.requestFocus();}});
+    }
+
+    private void showNavigation(){
+        String[] items={"New chat","Upload a file","Voice conversation","My account"};
+        new android.app.AlertDialog.Builder(this).setTitle("VIA AI").setItems(items,(d,w)->{if(w==1)pickFile();else if(w==2)startVoice();else if(w==3)showAccount();else{messages.removeAllViews();addMessage("VIA AI","New conversation started. What would you like to explore?",false);}}).show();
     }
 
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
