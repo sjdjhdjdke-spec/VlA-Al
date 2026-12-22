@@ -1,52 +1,60 @@
 # VIA AI
 
-**Your Intelligent World** — an Android AI assistant with a separate web admin console.
+VIA AI is an Android AI assistant with a separate API service. The product UI is the Android app; there is no Admin Panel or admin dashboard.
 
-## Included in this repository
+## Android app
 
-- Android Java app (Android 10+, premium dark chat interface, voice dictation and spoken answers).
-- Chat composer with attachment picker for images, MP4 videos and supported documents.
-- Node.js API using the OpenAI Responses API. The provider key stays on the server.
-- PostgreSQL schema for users, roles, plans and usage events.
-- Admin web console at `/admin`: overview, user list, block/unblock and Free/Pro/Premium plan assignment.
-- GitHub Actions workflow to compile a debug APK.
+- Premium dark/purple assistant home screen and chat UI.
+- Text chat, voice dictation and spoken answers.
+- Image, document and MP4 attachment picker.
+- Android 10+ (API 29+) target baseline.
 
-## Attachment analysis
+## Backend API
 
-The app can send JPG, PNG, WEBP images, MP4 videos, PDF, TXT, Markdown, CSV, DOCX, PPTX and XLSX attachments to `POST /api/analyze`. The backend validates file type and enforces a 25 MB upload limit. Images are sent as vision inputs; supported documents are sent as file inputs; MP4 videos use the Responses API video-reading tool. Video analysis requires an API account and model that support video understanding (configured by `OPENAI_VIDEO_MODEL`, default `gpt-6.3-astra`). Image/document analysis uses `OPENAI_VISION_MODEL` and `OPENAI_FILE_MODEL`.
+Node.js 20+ / Express API. Chat requests are sent to the OpenAI Responses API from the server. The OpenAI key is never embedded in the APK.
 
-Uploaded files are processed in memory by this backend. Temporary video files uploaded to the OpenAI Files API are deleted after the analysis attempt. Review provider retention and data-processing terms before public release; do not upload sensitive files unless the user understands the processing path.
+Endpoints:
+- `GET /health` — reports API-key, model and database status.
+- `POST /api/chat` — JSON `{"message":"..."}`; chat works without a user account.
+- `POST /api/analyze` — multipart form with `file` and optional `prompt`.
+- `POST /api/auth/register` and `POST /api/auth/login` — optional normal user accounts (PostgreSQL required).
 
-## Current implementation status
+The database schema is initialized automatically at backend startup when `DATABASE_URL` is set. If the database is not configured, anonymous AI chat still works; account sign-in and account-based usage limits are unavailable.
 
-This is an early product build, not a finished ChatGPT clone or Play Store release. Chat and the attachment-analysis routes are implemented, but require a deployed/configured backend and an API account with access to the selected models. The Android screen-share button is not included as a working feature yet: live MediaProjection capture, frame streaming and screen analysis remain pending. Persistent chat history, full multilingual UI, subscription checkout and full account screens also remain pending. Do not advertise these as working until implemented and tested.
+## Deploy the backend (required before the APK can answer)
 
-## Build the Android APK
+1. Open the repository in GitHub and choose **Deploy to Render** / create a new Blueprint using `render.yaml`.
+2. In the Render service environment, set `OPENAI_API_KEY` to your own server-side API key. Keep it private.
+3. Deploy the service. Render assigns a URL such as `https://via-ai-api.onrender.com`.
+4. Open `https://YOUR-SERVICE-URL/health`. Confirm `ok: true`, `ai: "configured"`, and `chatAvailable: true`. If `database` is not connected, anonymous chat still works but user accounts will not.
+5. In GitHub repository **Settings → Secrets and variables → Actions → Variables**, create `VIA_API_BASE_URL` with the exact HTTPS service origin, e.g. `https://via-ai-api.onrender.com` (no trailing slash).
+6. Run **Build VIA AI Android APK** again in Actions and install the newly built artifact.
 
-1. Open the repository's **Actions** tab.
-2. Run **Build VIA AI Android APK** (or push a commit).
-3. Download the `via-ai-debug-apk` artifact after the workflow succeeds.
-4. Configure `VIA_API_BASE_URL` as a GitHub Actions/repository environment variable with your deployed backend URL before building a connected app. The default APK has a placeholder API URL.
+The repository cannot deploy a hosted server or create an API key on your behalf. Until steps 1–5 are completed and the APK is rebuilt with the real service URL, the app deliberately shows a clear backend-not-configured message instead of pretending to connect.
 
-A successful build confirms compilation only. Install and test on a real Android device before release.
+## Build APK
 
-## Configure the backend
+GitHub → Actions → **Build VIA AI Android APK** → Run workflow → download artifact `via-ai-debug-apk`.
 
-Use Node.js 20+ and PostgreSQL.
+A successful Android build only confirms compilation. Verify the deployed `/health` endpoint and send a test message from the installed app.
 
-1. Create a PostgreSQL database and execute `backend/schema.sql`.
-2. Copy `backend/.env.example` to `.env` in the backend deployment directory.
-3. Set `DATABASE_URL`, `JWT_SECRET` (long random secret), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OPENAI_API_KEY`, and model names available to your API account.
-4. Install dependencies with `npm install` and start with `npm start` from the `backend` directory.
-5. Visit `/admin` and sign in using the bootstrap admin credentials.
+## AI and attachments
 
-The bootstrap admin is created once if the email does not already exist. Keep the admin password and API key private. Never commit `.env`, credentials, database URLs, or API keys.
+- Default chat model: `gpt-4.1-mini`; change `OPENAI_MODEL` to another model available to your API account.
+- Image analysis uses `OPENAI_VISION_MODEL`.
+- PDF, TXT, CSV, DOCX, PPTX and XLSX use `OPENAI_FILE_MODEL`.
+- MP4 video analysis is optional and requires a video-capable model/tool enabled for your API account. Set `OPENAI_VIDEO_MODEL`; it is intentionally unset by default to avoid calling a model the account may not have.
+- Upload limit: 25 MB per file. Allowed types are checked by the backend.
+- Temporary video files uploaded to the provider are deleted after the analysis attempt. Review provider data-retention terms before uploading sensitive material.
 
-## Important security and product notes
+## Environment
 
-- ChatGPT subscriptions and OpenAI API billing are separate. The operator must configure and pay for API usage.
-- The admin panel is protected by a server-issued JWT and an admin role.
-- The current plan limits are server-side request-count limits; they are not payment verification.
-- Real paid plans require Google Play Billing (or another payment provider) plus server-side receipt/entitlement verification.
-- Do not add secrets to the Android APK or public repository.
-- Screen sharing must use Android's system consent flow, display a persistent indicator, and stop immediately when the user stops sharing. Secure/DRM surfaces may be unavailable.
+See `backend/.env.example`. Required for AI chat:
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL` (defaults to `gpt-4.1-mini`)
+
+Optional account support:
+- `DATABASE_URL`
+- `JWT_SECRET`
+
+Never commit API keys, database URLs, passwords, or JWT secrets.
